@@ -41,6 +41,7 @@ import QuizModal from '../components/QuizModal.jsx';
 import SubmissionReceiptModal from '../components/SubmissionReceiptModal.jsx';
 import Tier2Modal from '../components/Tier2Modal.jsx';
 import CompilerPanel from '../components/CompilerPanel.jsx';
+import ProgramIOPanel from '../components/ProgramIOPanel.jsx';
 
 const getMonacoLanguage = (lang) => {
   if (lang === 'cpp' || lang === 'c++') return 'cpp';
@@ -351,6 +352,8 @@ export default function StudentPortal({
   const [expandedResults, setExpandedResults] = useState({});
   const [copiedKey, setCopiedKey] = useState(null);
   const [consoleTab, setConsoleTab] = useState('testcases'); // 'testcases' | 'stdin' | 'results' | 'output'
+  const [showIOPanel, setShowIOPanel] = useState(true); // OneCompiler-style side STDIN / Interactive panel
+  const [interactiveTrigger, setInteractiveTrigger] = useState(0);
 
   // Editor and Font References
   const editorRef = useRef(null);
@@ -728,8 +731,8 @@ export default function StudentPortal({
     setIsRunningCode(true);
     setShowConsole(true);
 
-    // Case A: Custom input execution from Custom Input tab or explicit customStdin
-    if (singleCaseIdx === null && (customStdin !== null || consoleTab === 'stdin')) {
+    // Case A: Custom input execution from OneCompiler STDIN box, Custom Input tab, or explicit customStdin
+    if (singleCaseIdx === null && (customStdin !== null || consoleTab === 'stdin' || (stdinInput && stdinInput.length > 0))) {
       const activeStdin = customStdin !== null ? customStdin : (stdinInput || '');
       setConsoleOutput(null);
       setCustomCaseResult(null);
@@ -1941,8 +1944,9 @@ export default function StudentPortal({
             </div>
           )}
 
-          {/* Microsoft VS Code Monaco Editor */}
-          <div className={`rounded-2xl overflow-hidden border shadow-md transition ${editorTheme === 'light' ? 'bg-white border-slate-200' : 'bg-[#1e1e1e] border-slate-700/80'}`}>
+          {/* Microsoft VS Code Monaco Editor + OneCompiler-Style STDIN / Interactive Panel */}
+          <div className={`grid grid-cols-1 gap-3 ${showIOPanel ? 'lg:grid-cols-12' : ''}`}>
+          <div className={`${showIOPanel ? 'lg:col-span-8' : ''} rounded-2xl overflow-hidden border shadow-md transition ${editorTheme === 'light' ? 'bg-white border-slate-200' : 'bg-[#1e1e1e] border-slate-700/80'}`}>
             <div className={`flex items-center justify-between px-4 py-2 border-b text-xs ${editorTheme === 'light' ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-[#252526] border-[#333333] text-slate-400'}`}>
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
@@ -2010,6 +2014,27 @@ export default function StudentPortal({
             />
           </div>
 
+          {showIOPanel && (
+            <div className="lg:col-span-4">
+              <ProgramIOPanel
+                language={selectedLanguage}
+                code={code}
+                stdin={stdinInput}
+                onStdinChange={setStdinInput}
+                onRunBatch={(val) => handleRunCode(val)}
+                batchOutput={consoleOutput}
+                isBatchRunning={isRunningCode}
+                height={isFullscreen ? 'calc(100vh - 312px)' : `calc(${editorHeight} + 39px)`}
+                interactiveTrigger={interactiveTrigger}
+                onClearBatchOutput={() => {
+                  setConsoleOutput(null);
+                  setCustomCaseResult(null);
+                }}
+              />
+            </div>
+          )}
+          </div>
+
           {/* Action Bar: Run Code, Submit Code, Console Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-1">
             <div className="flex items-center gap-2">
@@ -2054,6 +2079,20 @@ export default function StudentPortal({
                 <Terminal className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Console</span>
                 {showConsole ? <ChevronDown className="w-3 h-3 opacity-70" /> : <ChevronUp className="w-3 h-3 opacity-70" />}
+              </button>
+
+              {/* ONECOMPILER-STYLE I/O PANEL TOGGLE */}
+              <button
+                type="button"
+                onClick={() => setShowIOPanel(prev => !prev)}
+                className={`flex items-center space-x-1.5 px-3 py-2.5 rounded-xl border font-bold text-xs transition ${
+                  showIOPanel
+                    ? 'bg-indigo-600/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+                title="Show/hide side Input (STDIN) & Live Interactive Terminal panel"
+              >
+                <span>I/O Panel</span>
               </button>
             </div>
 
@@ -2459,6 +2498,23 @@ export default function StudentPortal({
                           Program executed cleanly with no standard output.
                         </span>
                       )}
+
+                      {customCaseResult.needsInput && (
+                        <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-amber-200 flex flex-wrap items-center justify-between gap-2 font-sans">
+                          <span className="text-[11px]">{customCaseResult.inputHint}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowIOPanel(true);
+                              setInteractiveTrigger(prev => prev + 1);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 transition"
+                          >
+                            <Terminal className="w-3 h-3" />
+                            <span>Run Interactively</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2667,6 +2723,22 @@ export default function StudentPortal({
                       )}
                       {!consoleOutput.stdout && !consoleOutput.stderr && (
                         <span className="text-slate-500 italic">Program finished cleanly with no output.</span>
+                      )}
+                      {consoleOutput.needsInput && (
+                        <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-amber-200 flex flex-wrap items-center justify-between gap-2 font-sans">
+                          <span className="text-[11px]">{consoleOutput.inputHint}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowIOPanel(true);
+                              setInteractiveTrigger(prev => prev + 1);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 transition"
+                          >
+                            <Terminal className="w-3 h-3" />
+                            <span>Run Interactively</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   ) : (

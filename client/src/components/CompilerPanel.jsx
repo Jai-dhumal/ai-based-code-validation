@@ -15,6 +15,7 @@ import {
   Copy,
   Trash2
 } from 'lucide-react';
+import ProgramIOPanel from './ProgramIOPanel.jsx';
 
 // ── Language Configuration ──────────────────────────────────────────────────
 const LANGUAGES = {
@@ -146,9 +147,8 @@ export default function CompilerPanel({ initialCode = '', initialLanguage = 'pyt
   const [stdin, setStdin]             = useState('');
   const [output, setOutput]           = useState(null);   // { stdout, stderr, status, time, memory }
   const [isRunning, setIsRunning]     = useState(false);
-  const [showStdin, setShowStdin]     = useState(false);
-  const [showOutput, setShowOutput]   = useState(true);
   const [copyDone, setCopyDone]       = useState(false);
+  const [interactiveTrigger, setInteractiveTrigger] = useState(0);
   const fileInputRef                  = useRef(null);
   const lang                          = LANGUAGES[language];
 
@@ -182,11 +182,12 @@ export default function CompilerPanel({ initialCode = '', initialLanguage = 'pyt
   };
 
   // ── RUN ───────────────────────────────────────────────────────────────────
-  const handleRun = async () => {
+  const handleRun = async (overrideStdin) => {
     if (!code.trim()) return;
     setIsRunning(true);
     setOutput(null);
-    setShowOutput(true);
+
+    const activeStdin = typeof overrideStdin === 'string' ? overrideStdin : (stdin || '');
 
     try {
       const res = await fetch('/api/compile', {
@@ -195,7 +196,7 @@ export default function CompilerPanel({ initialCode = '', initialLanguage = 'pyt
         body: JSON.stringify({
           language,
           code,
-          stdin: stdin || ''
+          stdin: activeStdin
         })
       });
 
@@ -324,25 +325,44 @@ export default function CompilerPanel({ initialCode = '', initialLanguage = 'pyt
         </div>
       </div>
 
-      {/* ── EDITOR BODY ──────────────────────────────────────────────────── */}
-      <div className="relative flex bg-slate-950/90 font-mono text-xs" style={{ minHeight: '320px', maxHeight: '480px' }}>
-        {/* Line Numbers */}
-        <div className="w-12 py-3 bg-slate-950/60 text-slate-600 select-none text-right pr-3 font-['Fira_Code',monospace] border-r border-slate-900 shrink-0 overflow-hidden">
-          {lineNumbers.map((num) => (
-            <div key={num} className="leading-6">{num}</div>
-          ))}
+      {/* ── EDITOR BODY + ONECOMPILER-STYLE I/O PANEL ────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 bg-slate-950/90">
+        {/* Code Editor */}
+        <div className="lg:col-span-8 relative flex font-mono text-xs border-b lg:border-b-0 lg:border-r border-slate-800" style={{ minHeight: '360px', maxHeight: '480px' }}>
+          {/* Line Numbers */}
+          <div className="w-12 py-3 bg-slate-950/60 text-slate-600 select-none text-right pr-3 font-['Fira_Code',monospace] border-r border-slate-900 shrink-0 overflow-hidden">
+            {lineNumbers.map((num) => (
+              <div key={num} className="leading-6">{num}</div>
+            ))}
+          </div>
+
+          {/* Code Textarea */}
+          <textarea
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={`Write your ${lang.label} code here… (Ctrl+Enter to run)`}
+            spellCheck={false}
+            className="w-full p-3 bg-transparent text-slate-200 font-['Fira_Code',monospace] leading-6 focus:outline-none resize-none overflow-y-auto selection:bg-indigo-500/30"
+            style={{ minHeight: '360px' }}
+          />
         </div>
 
-        {/* Code Textarea */}
-        <textarea
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={`Write your ${lang.label} code here… (Ctrl+Enter to run)`}
-          spellCheck={false}
-          className="w-full p-3 bg-transparent text-slate-200 font-['Fira_Code',monospace] leading-6 focus:outline-none resize-none overflow-y-auto selection:bg-indigo-500/30"
-          style={{ minHeight: '320px' }}
-        />
+        {/* OneCompiler-style STDIN + Output + Interactive Terminal */}
+        <div className="lg:col-span-4 p-2.5 bg-slate-950">
+          <ProgramIOPanel
+            language={language}
+            code={code}
+            stdin={stdin}
+            onStdinChange={setStdin}
+            onRunBatch={(val) => handleRun(val)}
+            batchOutput={output}
+            isBatchRunning={isRunning}
+            height="360px"
+            interactiveTrigger={interactiveTrigger}
+            onClearBatchOutput={() => setOutput(null)}
+          />
+        </div>
       </div>
 
       {/* ── STATUS BAR ───────────────────────────────────────────────────── */}
@@ -352,118 +372,39 @@ export default function CompilerPanel({ initialCode = '', initialLanguage = 'pyt
           <span>Chars: {(code || '').length}</span>
           <span className={`font-bold ${lang.color}`}>{lang.icon} {lang.label}</span>
         </div>
-        <span className="text-slate-600">Ctrl+Enter to run</span>
+        <span className="text-slate-600">Ctrl+Enter to run • Supports STDIN &amp; Live Interactive input</span>
       </div>
 
-      {/* ── STDIN (collapsible) ───────────────────────────────────────────── */}
-      <div className="border-t border-slate-800">
-        <button
-          onClick={() => setShowStdin(p => !p)}
-          className="w-full px-4 py-2 bg-slate-950 text-slate-400 text-[11px] font-semibold flex items-center justify-between hover:bg-slate-900 transition"
-        >
-          <span className="flex items-center gap-1.5">
-            <Terminal className="w-3.5 h-3.5" /> Standard Input (stdin)
-          </span>
-          {showStdin ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-        </button>
-        {showStdin && (
-          <textarea
-            value={stdin}
-            onChange={(e) => setStdin(e.target.value)}
-            placeholder="Optional: provide stdin input here (one value per line)…"
-            rows={3}
-            className="w-full px-4 py-2 bg-slate-900 text-slate-300 font-['Fira_Code',monospace] text-xs focus:outline-none resize-none border-t border-slate-800"
-          />
-        )}
-      </div>
-
-      {/* ── RUN BUTTON ───────────────────────────────────────────────────── */}
-      <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-3">
+      {/* ── ACTION BAR ───────────────────────────────────────────────────── */}
+      <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <span className="text-[11px] text-slate-500">
-          Executes securely via sandboxed environment
+          Use STDIN box or Interactive mode for <code className="text-indigo-300">input()</code>, <code className="text-indigo-300">cin</code>, <code className="text-indigo-300">scanf</code> &amp; <code className="text-indigo-300">Scanner</code>
         </span>
-        <button
-          onClick={handleRun}
-          disabled={isRunning || !code.trim()}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-md transition disabled:opacity-50 ${
-            isRunning
-              ? 'bg-slate-700 text-slate-300 cursor-not-allowed'
-              : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20'
-          }`}
-        >
-          {isRunning
-            ? <><Loader2 className="w-4 h-4 animate-spin" /> Running…</>
-            : <><Play className="w-4 h-4" /> ▶ Run Code</>
-          }
-        </button>
-      </div>
-
-      {/* ── OUTPUT PANEL ─────────────────────────────────────────────────── */}
-      {output && (
-        <div className="border-t border-slate-800">
-          {/* Output header */}
-          <div className="px-4 py-2 bg-slate-950 flex items-center justify-between">
-            <button
-              onClick={() => setShowOutput(p => !p)}
-              className="flex items-center gap-2 text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition"
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              Output
-              {showOutput ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            <div className="flex items-center gap-3">
-              {/* Meta info */}
-              {output.time && (
-                <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> {output.time}s
-                </span>
-              )}
-              {output.memory && (
-                <span className="text-[11px] text-slate-500">
-                  {Math.round(output.memory / 1024)} KB
-                </span>
-              )}
-              <StatusBadge status={output.status} />
-              {/* Copy */}
-              <button
-                onClick={handleCopyOutput}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700 text-[11px] transition"
-                title="Copy output"
-              >
-                <Copy className="w-3 h-3" />
-                {copyDone ? 'Copied!' : 'Copy'}
-              </button>
-              {/* Clear */}
-              <button
-                onClick={() => setOutput(null)}
-                className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-red-400 border border-slate-700 transition"
-                title="Clear output"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          {/* Output body */}
-          {showOutput && (
-            <div className="bg-slate-950 px-4 pb-4">
-              {output.stdout && (
-                <pre className="text-emerald-400 font-['Fira_Code',monospace] text-xs leading-6 whitespace-pre-wrap max-h-64 overflow-y-auto">
-                  {output.stdout}
-                </pre>
-              )}
-              {output.stderr && (
-                <pre className="text-red-400 font-['Fira_Code',monospace] text-xs leading-6 whitespace-pre-wrap max-h-48 overflow-y-auto mt-2">
-                  {output.stderr}
-                </pre>
-              )}
-              {!output.stdout && !output.stderr && (
-                <p className="text-slate-500 text-xs italic">No output produced.</p>
-              )}
-            </div>
-          )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setInteractiveTrigger(p => p + 1)}
+            disabled={!code.trim()}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 transition disabled:opacity-50"
+          >
+            <Terminal className="w-3.5 h-3.5" /> Run Interactive
+          </button>
+          <button
+            onClick={() => handleRun()}
+            disabled={isRunning || !code.trim()}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-md transition disabled:opacity-50 ${
+              isRunning
+                ? 'bg-slate-700 text-slate-300 cursor-not-allowed'
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20'
+            }`}
+          >
+            {isRunning
+              ? <><Loader2 className="w-4 h-4 animate-spin" /> Running…</>
+              : <><Play className="w-4 h-4" /> Run Code</>
+            }
+          </button>
         </div>
-      )}
+      </div>
 
     </div>
   );

@@ -19,6 +19,14 @@ import { generateSubmissionReceipt } from './services/github.js';
 import { prepareRunnableCode } from './services/codeHarness.js';
 import { wrapCodeWithDriver, stripExecutionDriver } from './services/executionDriver.js';
 import { analyzeAndGenerateAssignment, verifyTestcasesIndependently } from './services/assignmentGenerator.js';
+import {
+  startInteractiveSession,
+  pollInteractiveSession,
+  sendInteractiveInput,
+  stopInteractiveSession,
+  detectNeedsInput,
+  getNeedsInputHint
+} from './services/interactiveRunner.js';
 import nodemailer from 'nodemailer';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1534,12 +1542,14 @@ export async function executeCodeInternal({ language = 'python', code = '', stdi
             memory: null
           });
         }
+        const needsInput = exitCode !== 0 && detectNeedsInput(lang, stderr, stdin);
         resolve({
           stdout: stdout.trim(),
           stderr: stderr.trim(),
           status: exitCode === 0 ? 'Accepted' : 'Runtime Error',
           time: duration,
-          memory: Math.round(1024 + Math.random() * 2048)
+          memory: Math.round(1024 + Math.random() * 2048),
+          ...(needsInput ? { needsInput: true, inputHint: getNeedsInputHint(lang) } : {})
         });
       });
     });
@@ -1746,6 +1756,67 @@ async function handleCompileExecution(req, res) {
 // Code Compilation & Execution Endpoints (/api/compile and /api/compile/run)
 app.post('/api/compile', handleCompileExecution);
 app.post('/api/compile/run', handleCompileExecution);
+
+// Interactive Execution Endpoints (Live stdin for input(), scanf, cin, Scanner — OneCompiler-style)
+app.post('/api/compile/interactive/start', async (req, res) => {
+  try {
+    const { language = 'python', code = '' } = req.body || {};
+    const result = await startInteractiveSession({
+      language,
+      code,
+      getPythonCommand,
+      getCppCompilerCommand,
+      getCCompilerCommand,
+      getJavaCommand,
+      getJavacCommand,
+      ensureJdkProvisioned
+    });
+    if (!result.ok) {
+      return res.status(result.httpStatus || 500).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, status: 'Runtime Error', stderr: err.message });
+  }
+});
+
+app.get('/api/compile/interactive/:sessionId', (req, res) => {
+  try {
+    const cursor = Number(req.query.cursor) || 0;
+    const data = pollInteractiveSession(req.params.sessionId, cursor);
+    if (!data) {
+      return res.status(404).json({ error: 'Interactive session not found or expired' });
+    }
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/compile/interactive/:sessionId/input', (req, res) => {
+  try {
+    const { input = '' } = req.body || {};
+    const result = sendInteractiveInput(req.params.sessionId, input);
+    if (!result.ok) {
+      return res.status(result.httpStatus || 500).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/compile/interactive/:sessionId/stop', (req, res) => {
+  try {
+    const result = stopInteractiveSession(req.params.sessionId);
+    if (!result.ok) {
+      return res.status(result.httpStatus || 500).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 // Reusable process runner helper
 function spawnProcessWithStdin({ runCmd, runArgs, stdin = '', timeout = 10000 }) {
