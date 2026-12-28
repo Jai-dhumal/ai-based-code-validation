@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { app, executeCodeInternal } from './index.js';
+import { app, executeCodeInternal, executeBatchTestcasesInternal } from './index.js';
 import {
   startInteractiveSession,
   pollInteractiveSession,
@@ -201,6 +201,29 @@ async function runTests() {
     const stopped = stopInteractiveSession(started.sessionId);
     assert(stopped.ok);
     assert.strictEqual(stopped.status, 'stopped');
+  });
+
+  await test('Batch Java Scanner: empty stdin reports needsInput & primaryStatus=Runtime Error (not Wrong Answer)', async () => {
+    const res = await executeBatchTestcasesInternal({
+      language: 'java',
+      code: 'import java.util.Scanner;\npublic class Solution {\n  public static void main(String[] args) {\n    Scanner sc = new Scanner(System.in);\n    int n = sc.nextInt();\n    System.out.println(n);\n  }\n}',
+      testcases: [{ input: '', expectedOutput: '(Any)' }]
+    });
+    assert.strictEqual(res.allPassed, false);
+    assert.strictEqual(res.primaryStatus, 'Runtime Error', `Expected Runtime Error, got ${res.primaryStatus}`);
+    assert.strictEqual(res.needsInput, true, 'Expected batch needsInput=true');
+    assert.strictEqual(res.results[0].needsInput, true, 'Expected case needsInput=true');
+  });
+
+  await test('Batch Java Scanner: with stdin passes Accepted', async () => {
+    const res = await executeBatchTestcasesInternal({
+      language: 'java',
+      code: 'import java.util.Scanner;\npublic class Solution {\n  public static void main(String[] args) {\n    Scanner sc = new Scanner(System.in);\n    int a = sc.nextInt();\n    int b = sc.nextInt();\n    System.out.println(a + b);\n  }\n}',
+      testcases: [{ input: '10 20', expectedOutput: '(Any)' }]
+    });
+    assert.strictEqual(res.allPassed, true, `Expected pass, got ${JSON.stringify(res.results)}`);
+    assert.strictEqual(res.primaryStatus, 'Accepted');
+    assert.strictEqual(res.results[0].actualOutput, '30');
   });
 
   await test('HTTP API: /api/compile (EOF detection) + /api/compile/interactive/* flow', async () => {

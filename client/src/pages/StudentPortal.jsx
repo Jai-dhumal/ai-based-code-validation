@@ -980,7 +980,12 @@ export default function StudentPortal({
     const publicCases = getTestCases();
     const hiddenCases = Array.isArray(activeAssignment?.hiddenTestcases) ? activeAssignment.hiddenTestcases : [];
     const allCasesToRun = [...publicCases, ...hiddenCases];
-    const casesToRun = allCasesToRun.length > 0 ? allCasesToRun : [{ input: '', expectedOutput: '(Any)' }];
+    const casesToRun = allCasesToRun.length > 0
+      ? allCasesToRun
+      : [{
+          input: stdinInput || '',
+          expectedOutput: customExpectedOutput?.trim() || '(Any)'
+        }];
 
     try {
       const res = await fetch('/api/compile/testcases', {
@@ -2560,16 +2565,36 @@ export default function StudentPortal({
 
                           <div>
                             <h4 className="font-extrabold text-sm">
-                              {submissionResults.hasCompileError
-                                ? 'Compile Error / Syntax Diagnostic'
-                                : submissionResults.allPassed
-                                ? `Accepted — All ${submissionResults.passedCount}/${submissionResults.total} Test Cases Passed!`
-                                : `${submissionResults.passedCount} of ${submissionResults.total} Test Cases Passed (Wrong Answer)`}
+                              {(() => {
+                                if (submissionResults.hasCompileError) return 'Compile Error / Syntax Diagnostic';
+                                if (submissionResults.allPassed) {
+                                  return `Accepted — All ${submissionResults.passedCount}/${submissionResults.total} Test Cases Passed!`;
+                                }
+                                const firstFail = (submissionResults.results || []).find(r => !r.passed);
+                                if (submissionResults.needsInput || firstFail?.needsInput) {
+                                  return `${submissionResults.passedCount} of ${submissionResults.total} Test Cases Passed (Input Required — No STDIN Provided)`;
+                                }
+                                const label = submissionResults.primaryStatus || firstFail?.status || 'Wrong Answer';
+                                return `${submissionResults.passedCount} of ${submissionResults.total} Test Cases Passed (${label})`;
+                              })()}
                             </h4>
                             <p className="text-xs opacity-80 mt-0.5">
-                              {submissionResults.allPassed
-                                ? 'All functional requirements satisfied. Ready for plagiarism & AI check.'
-                                : 'Review output mismatches and edge cases below.'}
+                              {(() => {
+                                if (submissionResults.allPassed) {
+                                  return 'All functional requirements satisfied. Ready for plagiarism & AI check.';
+                                }
+                                const firstFail = (submissionResults.results || []).find(r => !r.passed);
+                                if (submissionResults.needsInput || firstFail?.needsInput) {
+                                  return 'Your program reads input (Scanner / input() / cin / scanf), but this test case had no STDIN input.';
+                                }
+                                if (firstFail?.status === 'Runtime Error') {
+                                  return 'Your program encountered a runtime error. Check the diagnostics (stderr) below.';
+                                }
+                                if (firstFail?.status === 'Time Limit Exceeded') {
+                                  return 'Your program exceeded the 10-second execution time limit.';
+                                }
+                                return 'Review output mismatches and edge cases below.';
+                              })()}
                             </p>
                           </div>
                         </div>
@@ -2587,6 +2612,36 @@ export default function StudentPortal({
                           </button>
                         )}
                       </div>
+
+                      {/* Missing Input / NoSuchElementException / EOFError Action Banner */}
+                      {(submissionResults.needsInput || (submissionResults.results || []).some(r => r.needsInput)) && (
+                        <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200 flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
+                          <span>
+                            {(submissionResults.results || []).find(r => r.needsInput)?.inputHint ||
+                              'No input (STDIN) was provided for this program. Enter values in the STDIN panel on the right or run interactively.'}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setShowIOPanel(true)}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition"
+                            >
+                              Open STDIN Panel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowIOPanel(true);
+                                setInteractiveTrigger(prev => prev + 1);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 transition"
+                            >
+                              <Terminal className="w-3 h-3" />
+                              <span>Run Interactively</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Compile Error Diagnostics Block */}
                       {submissionResults.hasCompileError && (

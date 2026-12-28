@@ -1584,6 +1584,7 @@ async function validateFunctionalCorrectness({ code, language, assignment, stdin
 
   // If assignment has testcases configured (LeetCode style)
   if (assignment && Array.isArray(assignment.testcases) && assignment.testcases.length > 0) {
+    let lastStdout = '';
     for (let i = 0; i < assignment.testcases.length; i++) {
       const tc = assignment.testcases[i];
       const tcInput = tc.input != null ? String(tc.input) : '';
@@ -1593,10 +1594,13 @@ async function validateFunctionalCorrectness({ code, language, assignment, stdin
       if (tcExec.status === 'Compile Error' || tcExec.status === 'Compiler Unavailable' || tcExec.status === 'Runtime Error') {
         return {
           passed: false,
-          reason: `Execution failed on Test Case ${i + 1} (${tcExec.status}): ${tcExec.stderr || tcExec.stdout || 'Program halted'}`,
+          reason: tcExec.needsInput
+            ? `Test Case ${i + 1} needs input: ${tcExec.inputHint}`
+            : `Execution failed on Test Case ${i + 1} (${tcExec.status}): ${tcExec.stderr || tcExec.stdout || 'Program halted'}`,
           stdout: tcExec.stdout,
           stderr: tcExec.stderr,
-          status: tcExec.status
+          status: tcExec.status,
+          ...(tcExec.needsInput ? { needsInput: true, inputHint: tcExec.inputHint } : {})
         };
       }
 
@@ -1611,19 +1615,28 @@ async function validateFunctionalCorrectness({ code, language, assignment, stdin
           status: 'Wrong Output'
         };
       }
+      lastStdout = tcExec.stdout;
     }
+    return {
+      passed: true,
+      stdout: lastStdout,
+      status: 'Accepted'
+    };
   }
 
-  // Run with custom stdin or default
-  const execResult = await executeCodeInternal({ language, code, stdin });
+  // Run with custom stdin or default (only when assignment has no predefined test cases)
+  const execResult = await executeCodeInternal({ language, code: executableCode, stdin });
   
   if (execResult.status === 'Compile Error' || execResult.status === 'Compiler Unavailable' || execResult.status === 'Runtime Error') {
     return {
       passed: false,
-      reason: `Program failed to execute (${execResult.status}): ${execResult.stderr || execResult.stdout || 'Process crashed'}`,
+      reason: execResult.needsInput
+        ? execResult.inputHint
+        : `Program failed to execute (${execResult.status}): ${execResult.stderr || execResult.stdout || 'Process crashed'}`,
       stdout: execResult.stdout,
       stderr: execResult.stderr,
-      status: execResult.status
+      status: execResult.status,
+      ...(execResult.needsInput ? { needsInput: true, inputHint: execResult.inputHint } : {})
     };
   }
 
@@ -2067,6 +2080,7 @@ export async function executeBatchTestcasesInternal({ language = 'python', code 
 
       if (passed) passedCount++;
 
+      const needsInput = finalStatus === 'Runtime Error' && detectNeedsInput(lang, runRes.stderr, tcInput);
       results.push({
         caseIndex: i + 1,
         input: tcInput,
@@ -2076,13 +2090,22 @@ export async function executeBatchTestcasesInternal({ language = 'python', code 
         passed,
         status: finalStatus,
         time: runRes.time,
-        memory: runRes.memory
+        memory: runRes.memory,
+        ...(needsInput ? { needsInput: true, inputHint: getNeedsInputHint(lang) } : {})
       });
     }
+
+    const anyNeedsInput = results.some(r => r.needsInput);
+    const firstFailed = results.find(r => !r.passed);
+    const primaryStatus = passedCount === testcasesToRun.length
+      ? 'Accepted'
+      : (firstFailed?.status || 'Wrong Answer');
 
     return {
       allPassed: passedCount === testcasesToRun.length,
       hasCompileError: false,
+      needsInput: anyNeedsInput,
+      primaryStatus,
       total: testcasesToRun.length,
       passedCount,
       results
