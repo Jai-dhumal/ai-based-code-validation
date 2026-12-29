@@ -2,11 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dns from 'dns';
+import dotenv from 'dotenv';
 
 // Ensure Windows resolves MongoDB Atlas SRV records properly
 try {
   dns.setServers(['8.8.8.8', '1.1.1.1']);
 } catch (e) {}
+
+const __filenameEarly = fileURLToPath(import.meta.url);
+const __dirnameEarly = path.dirname(__filenameEarly);
+dotenv.config({ path: path.join(__dirnameEarly, '.env') });
+dotenv.config();
 
 import mongoose from 'mongoose';
 import {
